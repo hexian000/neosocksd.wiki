@@ -1,6 +1,6 @@
 # neosocksd API Reference
 
-Version: v1.0
+Version: v1.1.2
 
 ## Index
 
@@ -10,51 +10,60 @@ Version: v1.0
 
 ## RESTful API
 
-*The RESTful API server runs HTTP/1.0*
+1. The RESTful API server runs `HTTP/1.1`.
+2. The content length limit for a single request is at least 4 MiB.
 
 ### Healthy Check
 
 Check server liveness.
 
-- **Path**: /healthy
+- **Path**: `/healthy`
 - **Method**: Any
 - **Status**: HTTP 200
 
 ### Server Statistics
 
-Calculate server statistics since the last call.
+GET: Get the stateless server statistics.
 
-- **Path**: /stats
-- **Method**: GET
-- **Status**: HTTP 200
+POST: Calculate server statistics since the last request.
+
+- **Path**: `/stats`
+- **Method**: GET, POST
+- **Status**: HTTP 200, HTTP 405
 - **Response**: Server statistics in plain text.
 
 ### Ruleset Invoke
 
 Run the posted script.
 
-- **Path**: /ruleset/invoke
+- **Path**: `/ruleset/invoke`
 - **Method**: POST
 - **Content**: Lua script
 - **Status**: HTTP 200, HTTP 405, HTTP 500
 
 ### Ruleset Update
 
-Replace ruleset with the posted script.
+Load the posted script and use it as follows:
 
-- **Path**: /ruleset/update
+1. If module name is not specified, replace the ruleset.
+2. If module name is specified, replace the named Lua module.
+3. If the field `_G.name` refers to the named module, it will be updated too.
+
+- **Path**: `/ruleset/update`
+- **Query**: `?module=name` (optional)
 - **Method**: POST
-- **Content**: Lua ruleset script
+- **Content**: Lua ruleset script or Lua module script
 - **Status**: HTTP 200, HTTP 405, HTTP 500
 
 ### Ruleset GC
 
-Trigger a full GC.
+Trigger the garbage collector to free some memory.
 
-- **Path**: /ruleset/gc
+- **Path**: `/ruleset/gc`
 - **Method**: POST
 - **Content**: None
 - **Status**: HTTP 200, HTTP 405
+
 
 ## Ruleset Callbacks
 ### ruleset.resolve
@@ -63,7 +72,7 @@ Trigger a full GC.
 
 ```Lua
 function ruleset.resolve(domain)
-    return "www.example.org:80", "203.0.113.1:1080", ..., "[2001:DB8::1]:1080"
+    return "www.example.org:80", "http://203.0.113.1:8080", ..., "socks4a://[2001:DB8::1]:1080"
 end
 ```
 
@@ -81,9 +90,16 @@ Process a host name request. Specifically:
 **Returns**
 
 - `addr`: replace the request
-- `addr, proxy`: forward the request through another neosocksd
+- `addr, proxy`: forward the request through another proxy
 - `addr, proxyN, ..., proxy1`: forward the request through proxy chain
 - `nil`: reject the request
+
+The proxy addresses are specified in URI format, supported scheme:
+- `socks4a://example.org:1080`: SOCKS4A is the default proxy protocol if not specified. The implementation is SOCKS4 compatible when requesting IPv4 address.
+- `socks5://example.org:1080`: SOCKS5 server.
+- `http://example.org:8080`: HTTP/1.1 CONNECT server.
+
+*Notice: The port number can not be omitted.*
 
 
 ### ruleset.route
@@ -92,7 +108,7 @@ Process a host name request. Specifically:
 
 ```Lua
 function ruleset.route(addr)
-    return "www.example.org:80", "203.0.113.1:1080", ..., "[2001:DB8::1]:1080"
+    return "www.example.org:80", "http://203.0.113.1:8080", ..., "socks4a://[2001:DB8::1]:1080"
 end
 ```
 
@@ -117,7 +133,7 @@ See [ruleset.resolve](#rulesetresolve)
 
 ```Lua
 function ruleset.route6(addr)
-    return "www.example.org:80", "203.0.113.1:1080", ..., "[2001:DB8::1]:1080"
+    return "www.example.org:80", "http://203.0.113.1:8080", ..., "socks4a://[2001:DB8::1]:1080"
 end
 ```
 
@@ -159,6 +175,33 @@ Periodic timer callback.
 Ignored
 
 
+### ruleset.idle
+
+**Synopsis**
+
+```Lua
+function ruleset.idle()
+    -- ......
+    if not finished then
+        -- pending requests get processed before next idle
+        neosocksd.setidle()
+    end
+end
+```
+
+**Description**
+
+`ruleset.idle()` is invoked when there is nothing better to do. This can be used to do some non-urgent cleanups in the background, for example.
+
+**Params**
+
+None
+
+**Returns**
+
+None
+
+
 ### ruleset.stats
 
 **Synopsis**
@@ -191,13 +234,24 @@ Custom information in a string.
 **Synopsis**
 
 ```Lua
+-- (1)
 local addr = neosocksd.resolve("www.example.com")
--- got addr like "203.0.113.1" or "2001:DB8::1"
+
+-- (2)
+neosocksd.resolve("www.example.com", function (host, addr)
+    -- got addr like "203.0.113.1" or "2001:DB8::1"
+    -- or nil when failed
+end)
 ```
 
 **Description**
 
-Resolves a host name locally and blocks until resolution succeeds or times out. IPv4/IPv6 preference depends on command line argument `-4`/`-6`.
+1. Resolves a host name locally and blocks the whole server until resolution is finished or times out. 
+2. Resolves a host name locally and invoke the callback function when resolution is finished or times out.
+
+IPv4/IPv6 preference depends on command line argument `-4`/`-6`.
+
+Tip: To reduce delays caused by name resolution. It's recommended to set up a local DNS cache, such as systemd-resolved or dnsmasq.
 
 
 ### neosocksd.parse_ipv4
@@ -237,6 +291,27 @@ end
 Parses an IPv6 address into integers.
 
 
+### regex.compile
+
+**Synopsis**
+
+```Lua
+local reg = regex.compile([[\.example\.(com|org)$]])
+local s, e = reg:find(host)
+if s then
+    -- ......
+end
+local m = reg:match(host)
+if m then
+    -- ......
+end
+```
+
+**Description**
+
+Lua interface for [POSIX Extended Regular Expressions](https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap09.html#tag_09_04).
+
+
 ### neosocksd.setinterval
 
 **Synopsis**
@@ -252,19 +327,33 @@ Set tick interval in seconds, see also [ruleset.tick](#rulesettick).
 The valid interval range is `[1e-3, 1e+9]`, use `setinterval(0)` to stop the timer tick.
 
 
+### neosocksd.setidle
+
+**Synopsis**
+
+```Lua
+neosocksd.setidle()
+```
+
+**Description**
+
+Invoke the idle callback the next time the server is idle.
+
+See [ruleset.idle](#rulesetidle).
+
+
 ### neosocksd.invoke
 
 **Synopsis**
 
 ```Lua
-neosocksd.invoke([[printf("test rpc")]], "neosocksd.lan:80", "127.0.0.1:1080")
+-- neosocksd.invoke(code, host, proxyN, ..., proxy1)
+neosocksd.invoke([[log("test rpc")]], "neosocksd.lan:80", "socks4a://127.0.0.1:1080")
 ```
 
 **Description**
 
-Run Lua code on another neosocksd. This function returns immediately. On failure, the invocation is lost.
-
-NOTE: The code length limit for a single invocation is guaranteed to be at least 4 KiB.
+Run Lua code on another neosocksd. This function returns immediately. In case of failure, the invocation is lost.
 
 
 ### _G.NDEBUG
@@ -272,11 +361,11 @@ NOTE: The code length limit for a single invocation is guaranteed to be at least
 **Synopsis**
 
 ```Lua
-printf("some debug log")
+logf("some debug log: %d", 123)
 ```
 
 **Description**
 
-Controls whether the default implementation of `printf` in `libruleset.lua` writes to standard output.
+True if the log level doesn't allow printing debug logs. The log level depends on command line argument `-s`/`-v`.
 
-Defaults to false if the log level allows printing debug logs. The log level depends on command line argument `-s`/`-v`.
+In the default implementation of `libruleset.lua`, this value controls whether `log`/`logf` writes to standard output.
