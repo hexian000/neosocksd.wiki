@@ -1,6 +1,6 @@
 # neosocksd API Reference
 
-Version: v1.1.3
+Version: v1.2
 
 ## Index
 
@@ -11,7 +11,7 @@ Version: v1.1.3
 ## RESTful API
 
 1. The RESTful API server runs `HTTP/1.1`.
-2. The content length limit for a single request is at least 4 MiB.
+2. The content length limit for a single request is 4 MiB.
 
 ### Healthy Check
 
@@ -29,7 +29,7 @@ POST: Calculate server statistics since the last request.
 
 - **Path**: `/stats`
 - **Method**: GET, POST
-- **Status**: HTTP 200, HTTP 405
+- **Status**: HTTP 200
 - **Response**: Server statistics in plain text.
 
 ### Ruleset Invoke
@@ -39,7 +39,17 @@ Run the posted script.
 - **Path**: `/ruleset/invoke`
 - **Method**: POST
 - **Content**: Lua script
-- **Status**: HTTP 200, HTTP 405, HTTP 500
+- **Status**: HTTP 200, HTTP 500
+
+### Ruleset RPCall
+
+Internal API reserved for `await.invoke`.
+
+- **Path**: `/ruleset/rpcall`
+- **Method**: POST
+- **Content**: Lua script
+- **Status**: HTTP 200, HTTP 500
+- **Response**: Return values.
 
 ### Ruleset Update
 
@@ -53,7 +63,7 @@ Load the posted script and use it as follows:
 - **Query**: `?module=name` (optional)
 - **Method**: POST
 - **Content**: Lua ruleset script or Lua module script
-- **Status**: HTTP 200, HTTP 405, HTTP 500
+- **Status**: HTTP 200, HTTP 500
 
 ### Ruleset GC
 
@@ -62,7 +72,7 @@ Trigger the garbage collector to free some memory.
 - **Path**: `/ruleset/gc`
 - **Method**: POST
 - **Content**: None
-- **Status**: HTTP 200, HTTP 405
+- **Status**: HTTP 200
 
 
 ## Ruleset Callbacks
@@ -175,33 +185,6 @@ Periodic timer callback.
 Ignored
 
 
-### ruleset.idle
-
-**Synopsis**
-
-```Lua
-function ruleset.idle()
-    -- ......
-    if not finished then
-        -- pending requests get processed before next idle
-        neosocksd.setidle()
-    end
-end
-```
-
-**Description**
-
-`ruleset.idle()` is invoked when there is nothing better to do. This can be used to do some non-urgent cleanups in the background, for example.
-
-**Params**
-
-None
-
-**Returns**
-
-None
-
-
 ### ruleset.stats
 
 **Synopsis**
@@ -234,24 +217,14 @@ Custom information in a string.
 **Synopsis**
 
 ```Lua
--- (1)
 local addr = neosocksd.resolve("www.example.com")
-
--- (2)
-neosocksd.resolve("www.example.com", function (host, addr)
-    -- got addr like "203.0.113.1" or "2001:DB8::1"
-    -- or nil when failed
-end)
 ```
 
 **Description**
 
-1. Resolves a host name locally and blocks the whole server until resolution is finished or times out. 
-2. Resolves a host name locally and invoke the callback function when resolution is finished or times out.
+(Deprecated) consider using [await.resolve](#awaitresolve) instead.
 
-IPv4/IPv6 preference depends on command line argument `-4`/`-6`.
-
-Tip: To reduce delays caused by name resolution. It's recommended to set up a local DNS cache, such as systemd-resolved or dnsmasq.
+Resolves a host name locally and blocks the whole server until resolution is finished or times out.
 
 
 ### neosocksd.parse_ipv4
@@ -291,6 +264,64 @@ end
 Parses an IPv6 address into integers.
 
 
+### neosocksd.setinterval
+
+**Synopsis**
+
+```Lua
+neosocksd.setinterval(1.5)
+```
+
+**Description**
+
+Set tick interval in seconds, see also [ruleset.tick](#rulesettick).
+
+The valid interval range is `[1e-3, 1e+9]`, use `setinterval(0)` to stop the timer tick.
+
+
+### neosocksd.invoke
+
+**Synopsis**
+
+```Lua
+-- neosocksd.invoke(code, host, proxyN, ..., proxy1)
+neosocksd.invoke([[log("test rpc")]], "api.neosocksd.lan:80", "socks4a://127.0.0.1:1080")
+```
+
+**Description**
+
+Run Lua code on another neosocksd. This function returns immediately. In case of failure, the invocation is lost.
+
+
+### neosocksd.stats
+
+**Synopsis**
+
+```Lua
+local t = neosocksd.stats()
+```
+
+**Description**
+
+Return a table of raw statistics.
+
+
+### neosocksd.now
+
+**Synopsis**
+
+```Lua
+local now = neosocksd.now()
+```
+
+**Description**
+
+Formally, get the timestamp of the latest event in seconds.
+
+- Any ruleset callback must be invoked by an event.
+- Any asynchronous routine must be resumed by an event.
+
+
 ### regex.compile
 
 **Synopsis**
@@ -312,48 +343,21 @@ end
 Lua interface for [POSIX Extended Regular Expressions](https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap09.html#tag_09_04).
 
 
-### neosocksd.setinterval
+### zlib.compress
 
 **Synopsis**
 
 ```Lua
-neosocksd.setinterval(1.5)
+local z = zlib.compress(s)
+local s1 = zlib.uncompress(z)
+assert(s == s1)
 ```
 
 **Description**
 
-Set tick interval in seconds, see also [ruleset.tick](#rulesettick).
+Data compression interface for zlib format (as declared in RFC 1950 and RFC 1951).
 
-The valid interval range is `[1e-3, 1e+9]`, use `setinterval(0)` to stop the timer tick.
-
-
-### neosocksd.setidle
-
-**Synopsis**
-
-```Lua
-neosocksd.setidle()
-```
-
-**Description**
-
-Invoke the idle callback the next time the server is idle.
-
-See [ruleset.idle](#rulesetidle).
-
-
-### neosocksd.invoke
-
-**Synopsis**
-
-```Lua
--- neosocksd.invoke(code, host, proxyN, ..., proxy1)
-neosocksd.invoke([[log("test rpc")]], "neosocksd.lan:80", "socks4a://127.0.0.1:1080")
-```
-
-**Description**
-
-Run Lua code on another neosocksd. This function returns immediately. In case of failure, the invocation is lost.
+Tip: Using compressed data for remote invocations is not recommended because `neosocksd.invoke` and `await.invoke` may compress long content internally.
 
 
 ### _G.NDEBUG
@@ -369,3 +373,115 @@ logf("some debug log: %d", 123)
 True if the log level doesn't allow printing debug logs. The log level depends on command line argument `--loglevel`.
 
 In the default implementation of `libruleset.lua`, this value controls whether `log`/`logf` writes to standard output.
+
+
+### _G.marshal(...)
+
+**Synopsis**
+
+```Lua
+local s = marshal("a", {"b", ["c"] = "d"})
+log(s) -- "a",{[1]="b",["c"]="d"} 
+```
+
+**Description**
+
+Marshal all parameters in Lua syntax.
+
+There is also a `_G.unmarshal(s)` in `libruleset.lua`.
+
+
+### _G.async
+
+**Synopsis**
+
+```Lua
+async(function(...)
+    -- routine
+end, ...)
+```
+
+**Description**
+
+Start an asynchronous routine. Asynchronous routines are supported by Lua coroutines. Therefore, they run concurrently, but not in parallel. See [await.resolve](#awaitresolve) for a full example.
+
+*Notice: The await.\* functions should only be called in asynchronous routines.*
+
+
+### await.resolve
+
+**Synopsis**
+
+```Lua
+async(function()
+    local addr = await.resolve("www.example.com")
+    if addr then
+        -- ......
+    end
+end)
+```
+
+**Description**
+
+Resolves a host name asynchronously. If asynchronous name resolution is not configured, `await.resolve` is the same as `neosocksd.resolve`.
+
+IPv4/IPv6 preference depends on command line argument `-4`/`-6`.
+
+Tip: To reduce delays caused by name resolution. It's recommended to set up a local DNS cache, such as systemd-resolved or dnsmasq.
+
+
+### await.invoke
+
+**Synopsis**
+
+```Lua
+async(function(addr)
+    local begin = neosocksd.now()
+    local ok, ret = await.invoke([[return "echo"]], addr)
+    if not ok then
+        error("await.invoke: " .. ret)
+    end
+    assert(ret == "echo")
+    local rtt = neosocksd.now() - begin
+    logf("ping %s: %dms", addr, math.ceil(rtt * 1e+3))
+end, "127.0.1.1:9080")
+```
+
+**Description**
+
+Run Lua code on another neosocksd and take the results back. `await.invoke` is designed to work on the control plane.
+
+Tip: the wrapper `await.rpcall` in `libruleset.lua` is useful if you want to implement RPC.
+
+
+### await.sleep
+
+**Synopsis**
+
+```Lua
+async(function()
+    await.sleep(1.5)
+end)
+```
+
+**Description**
+
+Pause an asynchronous routine for at least specified interval in seconds.
+
+The valid interval range is `[1e-3, 1e+9]`.
+
+
+### await.idle
+
+**Synopsis**
+
+```Lua
+async(function()
+    await.idle()
+    -- ......
+end)
+```
+
+**Description**
+
+Pause an asynchronous routine until there is nothing better to do. This can be used to do some non-urgent cleanups in the background, for example.
