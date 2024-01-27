@@ -1,6 +1,6 @@
 # neosocksd API Reference
 
-Version: v1.2
+Version: v1.2.1
 
 ## Index
 
@@ -381,7 +381,7 @@ In the default implementation of `libruleset.lua`, this value controls whether `
 
 ```Lua
 local s = marshal("a", {"b", ["c"] = "d"})
-log(s) -- "a",{[1]="b",["c"]="d"} 
+log(s) -- "a",{"b",["c"]="d"}
 ```
 
 **Description**
