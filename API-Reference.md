@@ -1,6 +1,6 @@
 # neosocksd API Reference
 
-Version: v1.2.1
+Version: v1.2.2
 
 ## Index
 
@@ -43,7 +43,7 @@ Run the posted script.
 
 ### Ruleset RPCall
 
-Internal API reserved for `await.invoke`.
+Internal API reserved for [await.invoke](#awaitinvoke).
 
 - **Path**: `/ruleset/rpcall`
 - **Method**: POST
@@ -108,8 +108,6 @@ The proxy addresses are specified in URI format, supported scheme:
 - `socks4a://example.org:1080`: SOCKS4A server. The implementation is SOCKS4 compatible when requesting IPv4 address.
 - `socks5://example.org:1080`: SOCKS5 server.
 - `http://example.org:8080`: HTTP/1.1 CONNECT server.
-
-*Notice: The port number can not be omitted.*
 
 
 ### ruleset.route
@@ -357,7 +355,7 @@ assert(s == s1)
 
 Data compression interface for zlib format (as declared in RFC 1950 and RFC 1951).
 
-Tip: Using compressed data for remote invocations is not recommended because `neosocksd.invoke` and `await.invoke` may compress long content internally.
+Tip: Using compressed data for remote invocations is not recommended because [neosocksd.invoke](#neosocksdinvoke) and [await.invoke](#awaitinvoke) may compress long content internally.
 
 
 ### _G.NDEBUG
@@ -477,11 +475,18 @@ The interval is clamped to `[1e-3, 1e+9]`.
 
 ```Lua
 async(function()
-    await.idle()
-    -- ......
+    while ruleset.running do
+        await.sleep(10)
+        local tasks = _G.tasks
+        _G.tasks = {}
+        for i, v in ipairs(tasks) do
+            await.idle()
+            -- ......
+        end
+    end
 end)
 ```
 
 **Description**
 
-Pause an asynchronous routine until there is nothing better to do. This can be used to do some non-urgent cleanups in the background, for example.
+Pause an asynchronous routine until there is nothing better to do. For example, this can be used to choose a good time to start some non-urgent tasks in the background.
