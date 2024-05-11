@@ -1,6 +1,6 @@
 # neosocksd API Reference
 
-Version: v1.2.2
+Version: v1.2.3
 
 ## Index
 
