@@ -1,6 +1,6 @@
 # neosocksd API Reference
 
-Version: v1.2.3
+Version: v1.3
 
 ## Index
 
@@ -210,6 +210,22 @@ Custom information in a string.
 
 ## Lua API
 
+### neosocksd.config
+
+**Synopsis**
+
+```Lua
+_G.config = neosocksd.config()
+if config.loglevel >= 6 then
+    print("...")
+end
+```
+
+**Description**
+
+Return a table about server configurations.
+
+
 ### neosocksd.resolve
 
 **Synopsis**
@@ -283,7 +299,7 @@ The valid interval range is `[1e-3, 1e+9]`, use `setinterval(0)` to stop the tim
 
 ```Lua
 -- neosocksd.invoke(code, host, proxyN, ..., proxy1)
-neosocksd.invoke([[log("test rpc")]], "api.neosocksd.lan:80", "socks4a://127.0.0.1:1080")
+neosocksd.invoke([[log("test rpc")]], "api.neosocksd.internal:80", "socks4a://127.0.0.1:1080")
 ```
 
 **Description**
@@ -320,6 +336,19 @@ Formally, get the timestamp of the latest event in seconds.
 - Any asynchronous routine must be resumed by an event.
 
 
+### neosocksd.traceback
+
+**Synopsis**
+
+```Lua
+local ok, result = xpcall(f, neosocksd.traceback, ...)
+```
+
+**Description**
+
+In supported builds, log both Lua and C traceback.
+
+
 ### regex.compile
 
 **Synopsis**
@@ -330,8 +359,11 @@ local s, e = reg:find(host)
 if s then
     -- ......
 end
-local m = reg:match(host)
+local m, sub1 = reg:match(host)
 if m then
+    -- ......
+end
+for m, sub1 in reg:gmatch(s) do
     -- ......
 end
 ```
@@ -356,21 +388,6 @@ assert(s == s1)
 Data compression interface for zlib format (as declared in RFC 1950 and RFC 1951).
 
 Tip: Using compressed data for remote invocations is not recommended because [neosocksd.invoke](#neosocksdinvoke) and [await.invoke](#awaitinvoke) may compress long content internally.
-
-
-### _G.NDEBUG
-
-**Synopsis**
-
-```Lua
-logf("some debug log: %d", 123)
-```
-
-**Description**
-
-True if the log level doesn't allow printing debug logs. The log level depends on command line argument `--loglevel`.
-
-In the default implementation of `libruleset.lua`, this value controls whether `log`/`logf` writes to standard output.
 
 
 ### _G.marshal
@@ -402,6 +419,8 @@ end, ...)
 **Description**
 
 Start an asynchronous routine. Asynchronous routines are supported by Lua coroutines. Therefore, they run concurrently, but not in parallel. See [await.resolve](#awaitresolve) for a full example.
+
+This function is implemented in `libruleset.lua`.
 
 *Notice: The await.\* functions should only be called in asynchronous routines.*
 
