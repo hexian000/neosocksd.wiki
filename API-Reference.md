@@ -1,6 +1,6 @@
 # neosocksd API Reference
 
-Version: v1.3.1
+Version: v1.3.2
 
 ## Index
 
@@ -241,6 +241,19 @@ local addr = neosocksd.resolve("www.example.com")
 Resolves a host name locally and blocks the whole server until resolution is finished or times out.
 
 
+### neosocksd.splithostport
+
+**Synopsis**
+
+```Lua
+local host, port = neosocksd.splithostport("example.com:80")
+```
+
+**Description**
+
+Split address string into host and port. Raises error on failure.
+
+
 ### neosocksd.parse_ipv4
 
 **Synopsis**
@@ -249,14 +262,14 @@ Resolves a host name locally and blocks the whole server until resolution is fin
 local subnet = neosocksd.parse_ipv4("169.254.0.0")
 local mask = 0xFFFF0000 -- 169.254.0.0/16
 local ip = neosocksd.parse_ipv4("203.0.113.1")
-if (ip & mask) == subnet then
+if ip and (ip & mask) == subnet then
     -- ......
 end
 ```
 
 **Description**
 
-Parses an IPv4 address into integers.
+Parses an IPv4 address into integers. Returns nil on failure.
 
 
 ### neosocksd.parse_ipv6
@@ -268,14 +281,14 @@ Parses an IPv4 address into integers.
 local subnet1, subnet2 = neosocksd.parse_ipv6("FE80::")
 local mask1 = 0xFFC0000000000000 -- fe80::/10
 local ip1, ip2 = neosocksd.parse_ipv6("2001:DB8::1")
-if (ip1 & mask1) == subnet1 then
+if ip1 and (ip1 & mask1) == subnet1 then
     -- ......
 end
 ```
 
 **Description**
 
-Parses an IPv6 address into integers.
+Parses an IPv6 address into integers. Returns nil on failure.
 
 
 ### neosocksd.setinterval
@@ -306,7 +319,7 @@ neosocksd.invoke([[log("test rpc")]], "api.neosocksd.internal:80", "socks4a://12
 
 Run Lua code on another neosocksd. This function returns immediately. In case of failure, the invocation is lost.
 
-Tip: To implement message notification, please refer to `neosocksd.sendmsg` in `libruleset.lua`.
+Tip: Please refer to `neosocksd.sendmsg` in `libruleset.lua`.
 
 
 ### neosocksd.stats
@@ -456,11 +469,17 @@ Tip: To reduce delays caused by name resolution. It's recommended to set up a lo
 ```Lua
 async(function(addr)
     local begin = neosocksd.now()
-    local ok, ret = await.invoke([[return "echo"]], addr)
+    local ok, result = await.invoke([[await.idle(); return "ok"]], addr)
     if not ok then
-        error("await.invoke: " .. ret)
+        -- on failure, the result is string
+        error("invocation failed: " .. result)
     end
-    assert(ret == "echo")
+    -- on success, the result is function
+    ok, result = result()
+    if not ok then
+        error("remote error: " .. result)
+    end
+    assert(result == "ok")
     local rtt = neosocksd.now() - begin
     logf("ping %s: %dms", addr, math.ceil(rtt * 1e+3))
 end, "127.0.1.1:9080")
@@ -468,9 +487,9 @@ end, "127.0.1.1:9080")
 
 **Description**
 
-Run Lua code on another neosocksd and take the results back. `await.invoke` is likely to be less efficient than `neosocksd.invoke`.
+Run Lua code on another neosocksd and return the result. On another neosocksd, the code runs in asynchronous routine. Therefore, you can call `await.*` functions in the code. `await.invoke` is likely to be less efficient than `neosocksd.invoke`.
 
-Tip: To implement asynchronous RPC, please refer to `await.rpcall` in `libruleset.lua`.
+Tip: Please refer to `await.rpcall` in `libruleset.lua`.
 
 
 ### await.sleep
