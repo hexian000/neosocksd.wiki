@@ -1,6 +1,6 @@
 # neosocksd API Reference
 
-Version: v1.3.2
+Version: v1.3.3
 
 ## Index
 
@@ -188,9 +188,9 @@ Ignored
 **Synopsis**
 
 ```Lua
-function ruleset.stats(dt)
+function ruleset.stats(dt, q)
     local w = {}
-    table.insert(w, string.format("dt = %.03f", dt))
+    table.insert(w, string.format("dt = %.03f, q = %q", dt, q))
     return table.concat(w, "\n")
 end
 ```
@@ -402,7 +402,7 @@ assert(s == s1)
 
 Data compression interface for zlib format (as declared in RFC 1950 and RFC 1951).
 
-Tip: Using compressed data for remote invocations is not recommended because [neosocksd.invoke](#neosocksdinvoke) and [await.invoke](#awaitinvoke) may compress long content internally.
+Tip: [neosocksd.invoke](#neosocksdinvoke) and [await.invoke](#awaitinvoke) will compress the data internally.
 
 
 ### _G.marshal
