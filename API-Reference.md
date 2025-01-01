@@ -1,5 +1,3 @@
-# neosocksd API Reference
-
 Version: v1.3.5
 
 - [RESTful API](#restful-api)
