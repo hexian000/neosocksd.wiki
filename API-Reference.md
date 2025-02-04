@@ -1,4 +1,4 @@
-Version: v1.3.5
+Version: v1.4
 
 - [RESTful API](#restful-api)
   - [/healthy](#healthy)
@@ -20,6 +20,7 @@ Version: v1.3.5
   - [neosocksd.parse\_ipv4](#neosocksdparse_ipv4)
   - [neosocksd.parse\_ipv6](#neosocksdparse_ipv6)
   - [neosocksd.setinterval](#neosocksdsetinterval)
+  - [neosocksd.async](#neosocksdasync)
   - [neosocksd.invoke](#neosocksdinvoke)
   - [neosocksd.stats](#neosocksdstats)
   - [neosocksd.now](#neosocksdnow)
@@ -29,10 +30,10 @@ Version: v1.3.5
   - [zlib.compress](#zlibcompress)
   - [\_G.marshal](#_gmarshal)
   - [\_G.async](#_gasync)
-  - [await.resolve](#awaitresolve)
+  - [await.execute](#awaitexecute)
   - [await.invoke](#awaitinvoke)
+  - [await.resolve](#awaitresolve)
   - [await.sleep](#awaitsleep)
-  - [await.idle](#awaitidle)
 
 
 ## RESTful API
@@ -120,6 +121,8 @@ Process a host name request. Specifically:
 - SOCKS5 with host name (a.k.a. "socks5h")
 - Any SOCKS4A
 
+*This callback is called from an asynchronous routine.*
+
 **Params**
 
 - `domain`: full qualified domain name and port, like `"www.example.org:80"`
@@ -153,6 +156,8 @@ Process an IPv4 request. Specifically:
 - SOCKS5 with IPv4 address
 - Any SOCKS4
 
+*This callback is called from an asynchronous routine.*
+
 **Params**
 
 - `addr`: address and port, like `"203.0.113.1:80"`
@@ -178,6 +183,8 @@ Process an IPv6 request. Specifically:
 
 - SOCKS5 with IPv6 address
 
+*This callback is called from an asynchronous routine.*
+
 **Params**
 
 - `addr`: address and port, like `"[2001:DB8::1]:80"`
@@ -200,6 +207,8 @@ end
 **Description**
 
 Periodic timer callback. See [neosocksd.setinterval](#neosocksdsetinterval).
+
+*This callback is NOT called from an asynchronous routine.*
 
 **Params**
 
@@ -225,6 +234,8 @@ end
 **Description**
 
 Generate custom information to be provided in the API `/stats`. See also [stats](#stats).
+
+*This callback is NOT called from an asynchronous routine.*
 
 **Params**
 
@@ -331,6 +342,21 @@ neosocksd.setinterval(1.5)
 Set the interval to call [ruleset.tick](#rulesettick) in seconds.
 
 The valid interval range is `[1e-3, 1e+9]`, use `setinterval(0)` to stop the timer tick.
+
+
+### neosocksd.async
+
+**Synopsis**
+
+```Lua
+local co, err = neosocksd.async(finish, func, ...)
+-- works like: finish(pcall(func, ...))
+-- func is yieldable, but finish is NOT
+```
+
+**Description**
+
+Low-level API to start an asynchronous routine. Asynchronous routines are based on Lua coroutines. I.e., they run concurrently, but not in parallel. This interface is usually not called directly by user scripts. See [_G.async](#_gasync).
 
 
 ### neosocksd.invoke
@@ -472,27 +498,37 @@ To be symmetric, there is also `_G.unmarshal(s)` in `libruleset.lua`.
 
 ```Lua
 async(function(...)
-    -- routine
+    -- routine0
+    local t1 = async(function(...)
+        -- routine1
+        return "result1"
+    end, ...)
+    local t2 = async(function(...)
+        -- routine2
+        return "result2"
+    end, ...)
+    local ok, r1 = t1:wait()
+    local ok, r2 = t2:wait()
 end, ...)
 ```
 
 **Description**
 
-Start an asynchronous routine. Asynchronous routines are supported by Lua coroutines. Therefore, they run concurrently, but not in parallel. See [await.resolve](#awaitresolve) for a full example.
+Start an asynchronous routine and run it until the first `await.*` or the end. See [await.resolve](#awaitresolve) for a full example.
 
 This function is implemented in `libruleset.lua`.
 
 *Notice: The await.\* functions should only be called in asynchronous routines.*
 
 
-### await.resolve
+### await.execute
 
 **Synopsis**
 
 ```Lua
 async(function()
-    local addr = await.resolve("www.example.com")
-    if addr then
+    local ok, what, stat = await.execute("curl -sX POST http://example.com/v1/api")
+    if not ok then
         -- ......
     end
 end)
@@ -500,11 +536,9 @@ end)
 
 **Description**
 
-Resolves a host name asynchronously. If asynchronous name resolution is not supported, `await.resolve` behaves the same as `neosocksd.resolve`.
+Execute a shell command asynchronously. Returns 3 values like `os.execute`.
 
-IPv4/IPv6 preference depends on command line argument `-4`/`-6`.
-
-Tip: To reduce delays caused by name resolution. It's recommended to set up a local DNS cache, such as systemd-resolved or dnsmasq.
+This function depends on `/bin/sh`.
 
 
 ### await.invoke
@@ -532,9 +566,31 @@ end, "127.0.1.1:9080")
 
 **Description**
 
-Run Lua code on another neosocksd and return the result. On another neosocksd, the code runs in asynchronous routine. Therefore, you can call `await.*` functions in the code. `await.invoke` is likely to be less efficient than `neosocksd.invoke`.
+Low-level API to run Lua code on another neosocksd and return the result. On another neosocksd, the code runs in asynchronous routine. Therefore, you can call `await.*` functions in the remote code. `await.invoke` is likely to be less efficient than `neosocksd.invoke`.
 
 Tip: Please refer to `await.rpcall` in `libruleset.lua`.
+
+
+### await.resolve
+
+**Synopsis**
+
+```Lua
+async(function()
+    local addr = await.resolve("www.example.com")
+    if addr then
+        -- ......
+    end
+end)
+```
+
+**Description**
+
+Resolves a host name asynchronously. If asynchronous name resolution is not supported, `await.resolve` behaves the same as `neosocksd.resolve`.
+
+IPv4/IPv6 preference depends on command line argument `-4`/`-6`.
+
+Tip: To reduce delays caused by name resolution. It's recommended to set up a local DNS cache, such as systemd-resolved or dnsmasq.
 
 
 ### await.sleep
@@ -551,27 +607,4 @@ end)
 
 Pause an asynchronous routine for at least specified interval in seconds.
 
-The interval is clamped to `[1e-3, 1e+9]`.
-
-
-### await.idle
-
-**Synopsis**
-
-```Lua
-async(function()
-    while ruleset.running do
-        await.sleep(10)
-        local tasks = _G.tasks
-        _G.tasks = {}
-        for i, v in ipairs(tasks) do
-            await.idle()
-            -- ......
-        end
-    end
-end)
-```
-
-**Description**
-
-Pause an asynchronous routine until there is nothing better to do. For example, this can be used to choose a good time to do some non-urgent tasks in the background.
+The interval must be in the range `[0, 1e+9]`.
